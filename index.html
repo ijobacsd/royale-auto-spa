@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROYALE AUTO SPA | Owner Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#0b1017;--panel:#141d28;--panel2:#1b2735;--gold:#d7ad62;--text:#f4f6f8;--muted:#9aa8b8;--line:#293748;--green:#45c48b;--red:#ff7777}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:22px max(18px,calc((100% - 1100px)/2));border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}
+.brand{font-weight:850;letter-spacing:2px}.brand span{color:var(--gold)}small,.muted{color:var(--muted)}
+main{max-width:1100px;margin:24px auto;padding:0 16px}.hidden{display:none!important}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+h1{font-size:24px;margin:0 0 6px}h2{font-size:17px;margin:0 0 14px}
+input,select,button{font:inherit;border-radius:10px;padding:12px;border:1px solid var(--line);background:#0e1620;color:var(--text);width:100%}
+button{background:var(--gold);color:#161616;border:0;font-weight:750;cursor:pointer}
+button.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+button.danger{background:#562d35;color:#fff}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.stat{background:var(--panel2);padding:16px;border-radius:12px}.stat b{display:block;font-size:23px;margin-top:6px}
+nav{display:flex;gap:8px;overflow:auto;margin:18px 0}nav button{white-space:nowrap;width:auto;padding:10px 15px}
+.formgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.formgrid .wide{grid-column:1/-1}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:10px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
+.notice{padding:12px;background:#282315;border:1px solid #6b542d;border-radius:10px;color:#f4d89e;margin:12px 0}
+#auth{max-width:420px;margin:8vh auto}.right{margin-left:auto}.positive{color:var(--green)}.negative{color:var(--red)}
+@media(max-width:700px){.grid{grid-template-columns:repeat(2,1fr)}.formgrid{grid-template-columns:1fr}header{padding:16px}.row{flex-wrap:wrap}table{min-width:520px}.tablewrap{overflow:auto}}
+</style></head>
+<body>
+<header><div><div class="brand">ROYALE <span>AUTO SPA</span></div><small>PRIVATE OWNER MANAGEMENT</small></div><button id="logout" class="secondary hidden" style="width:auto">Sign out</button></header>
+<main>
+<section id="setup" class="card">
+<h1>Connect your online database</h1><p class="muted">Enter your Supabase project URL and public anon key. These are project settings, not your password or service-role key.</p>
+<div class="formgrid"><input id="sburl" placeholder="Supabase Project URL"><input id="sbkey" placeholder="Supabase anon / publishable key"></div>
+<p><button id="connect">Connect database</button></p><small id="setupmsg">You only need to do this once on this browser. Repeat on another device.</small>
+</section>
+<section id="auth" class="card hidden">
+<h1>Owner sign in</h1><p class="muted">Create your private owner login or sign in.</p>
+<input id="email" type="email" placeholder="Your email"><p><input id="password" type="password" placeholder="Password (at least 8 characters)"></p>
+<div class="row"><button id="signin">Sign in</button><button id="signup" class="secondary">Create account</button></div><p id="authmsg" class="muted"></p>
+</section>
+<section id="app" class="hidden">
+<div style="margin-bottom:18px"><h1>Owner dashboard</h1><small id="today"></small></div>
+<div class="grid">
+<div class="stat"><small>Today's sales</small><b id="todaySales">₦0</b></div>
+<div class="stat"><small>Today's expenses</small><b id="todayExpenses">₦0</b></div>
+<div class="stat"><small>Today's net</small><b id="todayNet">₦0</b></div>
+<div class="stat"><small>All-time net</small><b id="allNet">₦0</b></div>
+</div>
+<nav>
+<button data-tab="sale">Record sale</button><button class="secondary" data-tab="expense">Record expense</button><button class="secondary" data-tab="customer">Customers</button><button class="secondary" data-tab="staff">Staff</button><button class="secondary" data-tab="inventory">Inventory</button><button class="secondary" data-tab="records">Records</button>
+</nav>
+<section id="panel" class="card"></section>
+<div class="card"><div class="row"><div><h2>Business records</h2><small class="muted">Your data is stored in your online Supabase database.</small></div><button id="refresh" class="secondary" style="max-width:120px">Refresh</button></div><p id="status" class="muted"></p></div>
+</section>
+</main>
+<script>
+let sb=null,user=null,activeTab='sale',cache={sales:[],expenses:[],customers:[],staff:[],inventory:[]};
+const $=id=>document.getElementById(id), money=n=>'₦'+Number(n||0).toLocaleString('en-NG',{maximumFractionDigits:2});
+function show(id){['setup','auth','app'].forEach(x=>$(x).classList.toggle('hidden',x!==id));$('logout').classList.toggle('hidden',id!=='app')}
+function say(s){$('status').textContent=s}
+function dateKey(d=new Date()){return d.toLocaleDateString('en-CA')}
+$('connect').onclick=async()=>{let url=$('sburl').value.trim(),key=$('sbkey').value.trim();if(!url||!key){$('setupmsg').textContent='Enter both values.';return}try{sb=window.supabase.createClient(url,key);localStorage.setItem('royale_url',url);localStorage.setItem('royale_key',key);$('setupmsg').textContent='Connected. Sign in below.';show('auth');}catch(e){$('setupmsg').textContent=e.message}};
+const savedUrl=localStorage.getItem('royale_url'),savedKey=localStorage.getItem('royale_key');
+if(savedUrl&&savedKey){$('sburl').value=savedUrl;$('sbkey').value=savedKey;sb=window.supabase.createClient(savedUrl,savedKey);show('auth')}
+$('signup').onclick=async()=>{if(!sb)return;let {data,error}=await sb.auth.signUp({email:$('email').value,password:$('password').value});$('authmsg').textContent=error?.message||'Account created. If email confirmation is enabled, confirm your email, then sign in.';if(data.session)start(data.session.user)};
+$('signin').onclick=async()=>{if(!sb)return;let {data,error}=await sb.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('authmsg').textContent=error?.message||'Signed in.';if(data.session)start(data.session.user)};
+$('logout').onclick=async()=>{await sb.auth.signOut();user=null;show('auth')};
+async function start(u){user=u;show('app');$('today').textContent='Signed in as '+u.email+' • '+new Date().toLocaleDateString();await refresh();render('sale')}
+if(sb)sb.auth.getSession().then(({data})=>{if(data.session)start(data.session.user)});
+async function refresh(){if(!user)return;say('Syncing…');for(let t of Object.keys(cache)){let {data,error}=await sb.from(t).select('*').order('created_at',{ascending:false}).limit(500);if(error){say(error.message+' — check that you ran schema.sql');return}cache[t]=data||[]}let today=dateKey();let s=cache.sales.filter(x=>x.service_date===today).reduce((a,x)=>a+Number(x.amount),0),e=cache.expenses.filter(x=>x.expense_date===today).reduce((a,x)=>a+Number(x.amount),0),allS=cache.sales.reduce((a,x)=>a+Number(x.amount),0),allE=cache.expenses.reduce((a,x)=>a+Number(x.amount),0);$('todaySales').textContent=money(s);$('todayExpenses').textContent=money(e);$('todayNet').textContent=money(s-e);$('allNet').textContent=money(allS-allE);say('Synced just now.');}
+function field(label,id,placeholder,type='text'){return `<label class="muted">${label}<input id="${id}" type="${type}" placeholder="${placeholder||''}"></label>`}
+function render(tab){activeTab=tab;document.querySelectorAll('nav button').forEach(b=>b.className=b.dataset.tab===tab?'':'secondary');let p=$('panel');
+let forms={
+sale:`<h2>Record a sale</h2><div class="formgrid">${field('Customer name','name','Optional')}${field('Phone / vehicle','detail','Phone or car details')}${field('Service','service','Wash, interior, detailing…')}${field('Amount (₦)','amount','e.g. 3000','number')}</div><p><button id="save">Save sale</button></p>`,
+expense:`<h2>Record an expense</h2><div class="formgrid">${field('Expense category','category','Fuel, chemicals, repairs…')}${field('Amount (₦)','amount','e.g. 5000','number')}${field('Description','description','What was it for?')}</div><p><button id="save">Save expense</button></p>`,
+customer:`<h2>Add customer</h2><div class="formgrid">${field('Customer name','name','Full name')}${field('Phone number','phone','Phone')}${field('Vehicle','vehicle','Make / model')}</div><p><button id="save">Save customer</button></p>`,
+staff:`<h2>Add staff member</h2><div class="formgrid">${field('Staff name','name','Full name')}${field('Phone number','phone','Phone')}${field('Role','role','Washer, supervisor…')}${field('Monthly salary (₦)','salary','Amount','number')}</div><p><button id="save">Save staff</button></p>`,
+inventory:`<h2>Add inventory item</h2><div class="formgrid">${field('Item','item','Shampoo, tyre polish…')}${field('Quantity','quantity','e.g. 5','number')}${field('Unit','unit','bottles, litres…')}${field('Reorder level','reorder_level','e.g. 2','number')}</div><p><button id="save">Save item</button></p>`,
+records:`<h2>Recent records</h2><div class="row"><select id="recordtype"><option value="sales">Sales</option><option value="expenses">Expenses</option><option value="customers">Customers</option><option value="staff">Staff</option><option value="inventory">Inventory</option></select><button class="secondary" id="showrecords">Show</button></div><div id="recordlist" class="tablewrap"></div>`
+};
+p.innerHTML=forms[tab];if(tab==='records'){$('showrecords').onclick=()=>listRecords($('recordtype').value);listRecords('sales')}
+if(tab!=='records')$('save').onclick=()=>save(tab);
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>render(b.dataset.tab));
+async function save(tab){let v=id=>$(id)?.value?.trim()||'',amount=Number(v('amount'));let table=tab==='sale'?'sales':tab==='expense'?'expenses':tab==='customer'?'customers':tab;
+let row={user_id:user.id};
+if(tab==='sale'){if(!v('service')||!amount||amount<0)return alert('Enter service and a valid amount.');Object.assign(row,{customer_name:v('name'),vehicle_or_phone:v('detail'),service:v('service'),amount,service_date:dateKey()})}
+if(tab==='expense'){if(!v('category')||!amount||amount<=0)return alert('Enter category and valid amount.');Object.assign(row,{category:v('category'),description:v('description'),amount,expense_date:dateKey()})}
+if(tab==='customer'){if(!v('name'))return alert('Enter customer name.');Object.assign(row,{name:v('name'),phone:v('phone'),vehicle:v('vehicle')})}
+if(tab==='staff'){if(!v('name'))return alert('Enter staff name.');Object.assign(row,{name:v('name'),phone:v('phone'),role:v('role'),monthly_salary:Number(v('salary')||0)})}
+if(tab==='inventory'){if(!v('item'))return alert('Enter item name.');Object.assign(row,{item:v('item'),quantity:Number(v('quantity')||0),unit:v('unit'),reorder_level:Number(v('reorder_level')||0)})}
+let {error}=await sb.from(table).insert(row);if(error){alert(error.message);return}alert('Saved successfully.');await refresh();render(tab)}
+function listRecords(t){let rows=cache[t]||[],cols=Object.keys(rows[0]||{}).filter(k=>!['id','user_id','created_at'].includes(k));$('recordlist').innerHTML=rows.length?`<table><thead><tr>${cols.map(c=>`<th>${c.replaceAll('_',' ')}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,100).map(r=>`<tr>${cols.map(c=>`<td>${String(r[c]??'')}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'<p class="muted">No records yet.</p>'}
+$('refresh').onclick=refresh;
+</script></body></html>
